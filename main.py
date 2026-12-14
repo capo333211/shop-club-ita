@@ -1,4 +1,7 @@
+import os
 import logging
+from flask import Flask
+from threading import Thread
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CommandHandler, ContextTypes, CallbackQueryHandler
 
@@ -9,6 +12,24 @@ FONDATORE_USERNAME = "@RexonResell"
 VINTED_LINK = "https://www.vinted.it/member/IL_TUO_NOME_VINTED"  # <-- METTI QUI IL TUO LINK VINTED VERO
 
 logging.basicConfig(level=logging.INFO)
+
+# ============ SERVER PER UPTIMEROBOT ============
+app_web = Flask(__name__)
+
+@app_web.route('/')
+def home():
+    return "Shop Club Ita Bot is ONLINE - @RexonResell"
+
+def run_web():
+    port = int(os.environ.get("PORT", 10000))
+    app_web.run(host="0.0.0.0", port=port)
+
+def keep_alive():
+    t = Thread(target=run_web)
+    t.start()
+
+# ============ UTILS ============
+boosts = {}
 
 def is_fondatore(user_id):
     return user_id == FONDATORE_ID
@@ -101,8 +122,6 @@ async def cerca(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(f"🔎 Sto cercando **{q}**...\n\nTrovato su Vinted 👉 {VINTED_LINK}\n\nSe non lo trovi scrivi a {FONDATORE_USERNAME} e te lo procura!", parse_mode="Markdown")
 
 # ============ BOOST - SOLO @RexonResell ============
-boosts = {}
-
 async def addboost(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_fondatore(update.effective_user.id):
         await update.message.reply_text(f"⛔ Non hai i permessi. Solo {FONDATORE_USERNAME} può mettere i boost.")
@@ -203,6 +222,7 @@ async def bottoni(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # ============ AVVIO ============
 def main():
+    keep_alive()
     app = Application.builder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("help", help_cmd))
@@ -218,7 +238,7 @@ def main():
     app.add_handler(CommandHandler("info", info))
     app.add_handler(CommandHandler("supporto", supporto))
     app.add_handler(CallbackQueryHandler(bottoni))
-    print("Bot Shop Club Ita avviato - Fondatore @RexonResell")
+    print("Bot Shop Club Ita avviato - Fondatore @RexonResell - UptimeRobot OK")
     app.run_polling()
 
 if __name__ == "__main__":
