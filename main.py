@@ -1,4 +1,5 @@
 import os
+import json
 import telebot
 from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
 from flask import Flask
@@ -10,12 +11,26 @@ FONDATORE_ID = 8555295746
 FONDATORE_USERNAME = "@RexonResell"
 
 bot = telebot.TeleBot(TOKEN)
-boosts = {} # id -> {"qty":, "scadenza": datetime}
-pending_shops = {}
-approved_shops = {}
-prodotti_vinted = []
 
-# ============ PREZZI BOOST ============
+# ============ SALVATAGGIO SU FILE - NON SI CANCELLA PIÙ ============
+def carica(nome_file, default):
+    try:
+        if os.path.exists(nome_file):
+            with open(nome_file, "r", encoding="utf-8") as f:
+                return json.load(f)
+    except:
+        pass
+    return default
+
+def salva(nome_file, dati):
+    with open(nome_file, "w", encoding="utf-8") as f:
+        json.dump(dati, f, ensure_ascii=False, indent=2)
+
+boosts = carica("boosts.json", {})
+pending_shops = carica("pending.json", {})
+approved_shops = carica("approved.json", {})
+prodotti_vinted = carica("prodotti.json", [])
+
 PREZZI_BOOST = """
 ⚡ *PREZZI BOOST* ⚡
 ━━━━━━━━━━━━━━
@@ -27,7 +42,6 @@ PREZZI_BOOST = """
 👑 *PERMANENTE* — 120€
 
 💳 Pagamento: contatta @RexonResell
-⚡ Attivazione solo dal Fondatore
 """
 
 app_web = Flask(__name__)
@@ -57,10 +71,10 @@ def menu_principale():
 @bot.message_handler(commands=['start'])
 def start(message):
     u = message.from_user
-    b = boosts.get(u.id)
+    b = boosts.get(str(u.id))
     boost_txt = "0 ⚡"
     if b:
-        boost_txt = f"{b['qty']} ⚡ fino al {b['scadenza'].strftime('%d/%m %H:%M')}"
+        boost_txt = f"⚡ fino al {b.get('scadenza','')}"
     testo = (
         f"✨ *SHOP CLUB ITA* 🇮🇹\n"
         f"━━━━━━━━━━━━━━\n\n"
@@ -80,108 +94,161 @@ def help_cmd(message):
         "━━━━━━━━━━━━━━\n\n"
         "🏪 /mioshop - Crea shop\n"
         "🏪 /shops - Tutti gli shop\n"
-        "👕 /aggiungiprodotto - + Prodotto Vinted\n"
+        "👕 /aggiungiprodotto - + Prodotto\n"
         "👕 /vetrina - Vetrina Vinted\n"
-        "✨ /vetrinacompleta - Tutto insieme\n"
+        "✨ /vetrinacompleta\n"
         "🔍 /cerca <nome>\n\n"
-        "⚡ *BOOST*\n"
-        "/boost <id> <tempo> - Solo @RexonResell\n"
-        "Es: /boost 123456 7g\n"
-        "Es: /boost 123456 1m\n"
-        "Es: /boost 123456 24h\n"
+        "⚡ /boost <id> <tempo> - Solo @RexonResell\n"
+        "Es: /boost 123456 7g / 1m / 24h / perm\n"
         "/prezzi - Prezzi Boost\n"
-        "/myboost - I tuoi boost\n\n"
+        "/myboost\n\n"
         "📢 /annuncio - Solo @RexonResell\n"
-        "👑 /approva <id> - /rifiuta <id>\n"
         "📩 /supporto"
     )
     bot.send_message(message.chat.id, testo, parse_mode="Markdown")
 
-# ============ SHOP ============
+# ============ CREA SHOP - 4 STEP ============
 @bot.message_handler(commands=['mioshop'])
 def mioshop(message):
-    uid = message.from_user.id
+    uid = str(message.from_user.id)
     if uid in approved_shops:
         bot.send_message(message.chat.id, f"✅ Shop *{approved_shops[uid]['nome']}* già approvato!\nVedi in /shops", parse_mode="Markdown")
         return
     if uid in pending_shops:
         bot.send_message(message.chat.id, f"⏳ In attesa...\n🏪 {pending_shops[uid]['nome']}", parse_mode="Markdown")
         return
-    bot.send_message(message.chat.id, "🏪 *CREA SHOP* ✨\n\nNome del tuo shop?", parse_mode="Markdown")
+    bot.send_message(message.chat.id, "🏪 *CREA SHOP - STEP 1/4* ✨\n\n*Nome del tuo shop?*\n\nEs: Rexon Vintage Store", parse_mode="Markdown")
     bot.register_next_step_handler(message, step_nome_shop)
 
 def step_nome_shop(message):
-    uid = message.from_user.id
-    pending_shops[uid] = {"nome": message.text, "username": message.from_user.username or "no-username", "foto": None, "prodotti": ""}
-    bot.send_message(message.chat.id, f"🏪 *{message.text}*\n\n📸 Manda foto logo / shop o scrivi *salta*", parse_mode="Markdown")
+    uid = str(message.from_user.id)
+    pending_shops[uid] = {"nome": message.text, "username": message.from_user.username or message.from_user.first_name, "foto": None, "prodotti": "", "descrizione": ""}
+    salva("pending.json", pending_shops)
+    bot.send_message(message.chat.id, f"🏪 *{message.text}* ✅\n\n*STEP 2/4* 📸\n\nManda foto logo / shop o scrivi *salta*", parse_mode="Markdown")
     bot.register_next_step_handler(message, step_foto_shop)
 
 def step_foto_shop(message):
-    uid = message.from_user.id
+    uid = str(message.from_user.id)
     if message.photo:
         pending_shops[uid]["foto"] = message.photo[-1].file_id
+        salva("pending.json", pending_shops)
     elif not (message.text and message.text.lower() == "salta"):
         bot.send_message(message.chat.id, "Manda foto o scrivi *salta*")
         bot.register_next_step_handler(message, step_foto_shop)
         return
-    bot.send_message(message.chat.id, "📦 Cosa vendi?\n*Es:* Nike Dunk, Stussy, Carhartt", parse_mode="Markdown")
+    bot.send_message(message.chat.id, "✅ Foto salvata\n\n*STEP 3/4* 📦\n\n*Cosa vendi in generale?*\n\nEs: Sneakers, Felpe, Vintage", parse_mode="Markdown")
     bot.register_next_step_handler(message, step_prodotti_shop)
 
 def step_prodotti_shop(message):
-    uid = message.from_user.id
+    uid = str(message.from_user.id)
     pending_shops[uid]["prodotti"] = message.text
+    salva("pending.json", pending_shops)
+    bot.send_message(message.chat.id, "✅ Prodotti salvati\n\n*STEP 4/4* 📝 *ULTIMO STEP*\n\n*Scrivi la descrizione completa del tuo shop con tutto quello che vendi, prezzi e info.*\n\n*Esempio:*\n"
+        "Ciao sono Rexon, vendo:\n"
+        "• Nike Dunk Low - 89€\n"
+        "• Stussy Hoodie - 75€ taglia M/L\n"
+        "• Carhartt Jacket - 120€\n"
+        "• Levi's 501 - 45€ taglia 32\n"
+        "Spedizione 24h, pagamento PayPal / Bonifico, reso 14 giorni.\n"
+        "Contattami per foto dettagliate!\n\n"
+        "Scrivi ora la tua descrizione lunga 👇", parse_mode="Markdown")
+    bot.register_next_step_handler(message, step_descrizione_shop)
+
+def step_descrizione_shop(message):
+    uid = str(message.from_user.id)
+    pending_shops[uid]["descrizione"] = message.text
+    salva("pending.json", pending_shops)
     s = pending_shops[uid]
-    bot.send_message(message.chat.id, f"✅ *Inviato!*\n\n🏪 *{s['nome']}*\n📦 {s['prodotti']}\n\n⏳ In attesa di {FONDATORE_USERNAME}", parse_mode="Markdown")
-    bot.send_message(FONDATORE_ID, f"🔔 *NUOVO SHOP*\n\n🏪 *{s['nome']}*\n👤 @{s['username']} ID `{uid}`\n📦 {s['prodotti']}\n\n✅ /approva {uid}\n❌ /rifiuta {uid}", parse_mode="Markdown")
-    if s["foto"]:
-        bot.send_photo(FONDATORE_ID, s["foto"], caption=f"Foto {s['nome']}")
+    # Anteprima per utente
+    bot.send_message(message.chat.id, f"✅ *RICHIESTA INVIATA!* 🎉\n\n🏪 *{s['nome']}*\n📦 {s['prodotti']}\n\n📝 *La tua descrizione:*\n{s['descrizione']}\n\n⏳ In attesa di approvazione da {FONDATORE_USERNAME}\nTi avviso io appena ti approva!", parse_mode="Markdown")
+    # Messaggio al fondatore CON BOTTONI - ORA FUNZIONA SICURO
+    testo_fond = (
+        f"🔔 *NUOVO SHOP DA APPROVARE!* 🔔\n\n"
+        f"🏪 *{s['nome']}*\n"
+        f"👤 @{s['username']} - ID `{uid}`\n"
+        f"📦 *Vende:* {s['prodotti']}\n\n"
+        f"📝 *DESCRIZIONE COMPLETA:*\n{s['descrizione']}\n\n"
+        f"👇 *Clicca per approvare o rifiutare*"
+    )
+    m = InlineKeyboardMarkup()
+    m.row(InlineKeyboardButton("✅ APPROVA", callback_data=f"approve_{uid}"), InlineKeyboardButton("❌ RIFIUTA", callback_data=f"reject_{uid}"))
+    bot.send_message(FONDATORE_ID, testo_fond, parse_mode="Markdown", reply_markup=m)
+    if s.get("foto"):
+        bot.send_photo(FONDATORE_ID, s["foto"], caption=f"Foto shop {s['nome']}")
 
 @bot.message_handler(commands=['stato'])
 def stato(message):
-    uid = message.from_user.id
+    uid = str(message.from_user.id)
     if uid in approved_shops:
-        bot.send_message(message.chat.id, "✅ Approvato!")
+        bot.send_message(message.chat.id, "✅ Approvato! Sei in vetrina /shops")
     elif uid in pending_shops:
-        bot.send_message(message.chat.id, "⏳ In attesa...")
+        bot.send_message(message.chat.id, "⏳ In attesa di @RexonResell")
     else:
         bot.send_message(message.chat.id, "Nessuno shop. Fai /mioshop")
 
+# ============ APPROVAZIONE - COMANDO + BOTTONE ============
 @bot.message_handler(commands=['approva'])
-def approva(message):
+def approva_cmd(message):
     if not is_fondatore(message.from_user.id):
         bot.send_message(message.chat.id, "⛔ Solo @RexonResell")
         return
     parts = message.text.split()
-    target = int(parts[1])
-    if target not in pending_shops:
-        bot.send_message(message.chat.id, "Nessuno in attesa.")
+    if len(parts) < 2:
+        bot.send_message(message.chat.id, "Uso: /approva <id>\nOppure clicca il bottone ✅ che ti arriva")
         return
-    s = pending_shops.pop(target)
-    approved_shops[target] = s
-    bot.send_message(message.chat.id, f"✅ *{s['nome']}* approvato!", parse_mode="Markdown")
-    bot.send_message(target, f"🎉 *APPROVATO!* 🎉\n\n🏪 *{s['nome']}* ora è in vetrina!\nUsa /shops", parse_mode="Markdown")
+    do_approva(str(parts[1]), message.chat.id)
+
+def do_approva(uid, chat_id):
+    if uid not in pending_shops:
+        bot.send_message(chat_id, f"❌ Nessuno shop in attesa con ID {uid}\nUsa /pending per vedere la lista")
+        return
+    s = pending_shops.pop(uid)
+    approved_shops[uid] = s
+    salva("pending.json", pending_shops)
+    salva("approved.json", approved_shops)
+    bot.send_message(chat_id, f"✅ *{s['nome']}* APPROVATO!", parse_mode="Markdown")
+    try:
+        bot.send_message(int(uid), f"🎉 *APPROVATO!* 🎉\n\n🏪 *{s['nome']}* ora è in vetrina!\n\nVedi in /shops\n\nGrazie da {FONDATORE_USERNAME}", parse_mode="Markdown")
+    except:
+        bot.send_message(chat_id, "Shop approvato ma non sono riuscito a mandare messaggio all'utente (non ha mai startato il bot)")
 
 @bot.message_handler(commands=['rifiuta'])
-def rifiuta(message):
+def rifiuta_cmd(message):
     if not is_fondatore(message.from_user.id):
         return
-    target = int(message.text.split()[1])
-    if target in pending_shops:
-        s = pending_shops.pop(target)
-        bot.send_message(message.chat.id, f"❌ {s['nome']} rifiutato.")
-        bot.send_message(target, f"❌ Shop *{s['nome']}* non approvato.\nContatta {FONDATORE_USERNAME}", parse_mode="Markdown")
+    parts = message.text.split()
+    if len(parts) < 2:
+        bot.send_message(message.chat.id, "Uso: /rifiuta <id>")
+        return
+    do_rifiuta(str(parts[1]), message.chat.id)
+
+def do_rifiuta(uid, chat_id):
+    if uid not in pending_shops:
+        bot.send_message(chat_id, "Nessuno shop con questo ID")
+        return
+    s = pending_shops.pop(uid)
+    salva("pending.json", pending_shops)
+    bot.send_message(chat_id, f"❌ {s['nome']} rifiutato.")
+    try:
+        bot.send_message(int(uid), f"❌ Shop *{s['nome']}* non approvato.\nContatta {FONDATORE_USERNAME} per info e riprova con /mioshop", parse_mode="Markdown")
+    except:
+        pass
 
 @bot.message_handler(commands=['pending'])
 def pending(message):
     if not is_fondatore(message.from_user.id):
         return
     if not pending_shops:
-        bot.send_message(message.chat.id, "Nessuno in attesa.")
+        bot.send_message(message.chat.id, "✅ Nessuno in attesa. Tutto approvato!")
         return
-    testo = "⏳ *IN ATTESA*\n\n"
+    bot.send_message(message.chat.id, f"⏳ *IN ATTESA ({len(pending_shops)})*", parse_mode="Markdown")
     for uid, s in pending_shops.items():
-        testo += f"🏪 {s['nome']} - @{s['username']} - `{uid}`\n"
-    bot.send_message(message.chat.id, testo, parse_mode="Markdown")
+        testo = f"🏪 *{s['nome']}*\n👤 @{s['username']} - ID `{uid}`\n📦 {s['prodotti']}\n📝 {s.get('descrizione','')[:200]}"
+        m = InlineKeyboardMarkup()
+        m.row(InlineKeyboardButton("✅ APPROVA", callback_data=f"approve_{uid}"), InlineKeyboardButton("❌ RIFIUTA", callback_data=f"reject_{uid}"))
+        bot.send_message(message.chat.id, testo, parse_mode="Markdown", reply_markup=m)
+        if s.get("foto"):
+            bot.send_photo(message.chat.id, s["foto"], caption=f"Foto {s['nome']}")
 
 # ============ VETRINA CORTA ============
 @bot.message_handler(commands=['shops'])
@@ -191,7 +258,7 @@ def shops(message):
         return
     bot.send_message(message.chat.id, f"🏪 *SHOP ({len(approved_shops)})* ✨\n━━━━━━━━━━━━━━", parse_mode="Markdown")
     for uid, s in approved_shops.items():
-        testo = f"🏪 *{s['nome']}*\n👤 @{s['username']} | 📦 {s['prodotti']}"
+        testo = f"🏪 *{s['nome']}*\n👤 @{s['username']} | 📦 {s['prodotti']}\n\n📝 {s.get('descrizione','')[:300]}"
         if s.get("foto"):
             bot.send_photo(message.chat.id, s["foto"], caption=testo, parse_mode="Markdown")
         else:
@@ -222,6 +289,7 @@ def step_prod_foto(message, nome, taglia, prezzo, link):
     foto = message.photo[-1].file_id if message.photo else None
     prod = {"nome": nome, "taglia": taglia, "prezzo": prezzo, "link": link, "foto": foto, "user": f"@{message.from_user.username or message.from_user.first_name}"}
     prodotti_vinted.append(prod)
+    salva("prodotti.json", prodotti_vinted)
     bot.send_message(message.chat.id, f"✅ *Aggiunto!*\n\n👕 *{nome}* | 📏 {taglia} | 💰 {prezzo}\n🔗 {link}\n👤 {prod['user']}", parse_mode="Markdown")
     if foto:
         bot.send_photo(message.chat.id, foto, caption=f"👕 {nome} - {taglia} - {prezzo}")
@@ -245,7 +313,7 @@ def vetrina_completa(message):
     if approved_shops:
         bot.send_message(message.chat.id, f"🏪 *SHOP ({len(approved_shops)})*", parse_mode="Markdown")
         for uid, s in approved_shops.items():
-            testo = f"🏪 *{s['nome']}* | 👤 @{s['username']} | 📦 {s['prodotti']}"
+            testo = f"🏪 *{s['nome']}* | 👤 @{s['username']} | 📦 {s['prodotti']}\n📝 {s.get('descrizione','')[:200]}"
             if s.get("foto"):
                 bot.send_photo(message.chat.id, s["foto"], caption=testo, parse_mode="Markdown")
             else:
@@ -258,7 +326,7 @@ def vetrina_completa(message):
                 bot.send_photo(message.chat.id, p["foto"], caption=testo, parse_mode="Markdown")
             else:
                 bot.send_message(message.chat.id, testo, parse_mode="Markdown")
-    bot.send_message(message.chat.id, f"✨ Fine!\n🏪 /mioshop | 👕 /aggiungiprodotto | ⚡ /prezzi", parse_mode="Markdown")
+    bot.send_message(message.chat.id, "✨ Fine!\n🏪 /mioshop | 👕 /aggiungiprodotto | ⚡ /prezzi", parse_mode="Markdown")
 
 @bot.message_handler(commands=['cerca'])
 def cerca(message):
@@ -282,95 +350,82 @@ def shop(message):
 def drop(message):
     bot.send_message(message.chat.id, f"🔥 *DROP*\n\n• Jordan 4 - €140\n• AF1 - €70\n• Levi's 501 - €45\n\n👑 {FONDATORE_USERNAME}", parse_mode="Markdown")
 
-# ============ BOOST CON PREZZI E TEMPO ============
-@bot.message_handler(commands=['prezzi', 'boostprezzi'])
+# ============ BOOST ============
+@bot.message_handler(commands=['prezzi'])
 def prezzi(message):
     bot.send_message(message.chat.id, PREZZI_BOOST, parse_mode="Markdown")
 
 @bot.message_handler(commands=['boost', 'addboost'])
 def boost_cmd(message):
-    # Solo fondatore
     if not is_fondatore(message.from_user.id):
-        bot.send_message(message.chat.id, f"⛔ Solo {FONDATORE_USERNAME} può dare i Boost.\n\nVedi i prezzi con /prezzi\nContatta {FONDATORE_USERNAME} per comprare.", parse_mode="Markdown")
+        bot.send_message(message.chat.id, f"⛔ Solo {FONDATORE_USERNAME} può dare i Boost.\n\nVedi /prezzi\nContatta {FONDATORE_USERNAME}", parse_mode="Markdown")
         return
     parts = message.text.split()
-    # Uso: /boost <id> <tempo> Es: /boost 123456 7g /boost 123456 1m /boost 123456 24h /boost 123456 perm
     if len(parts) < 3:
-        bot.send_message(message.chat.id, "⚡ *COME SI USA*\n\n`/boost <id> <tempo>`\n\n*Esempi:*\n`/boost 123456 24h` = 24 ore\n`/boost 123456 7g` = 7 giorni\n`/boost 123456 1m` = 1 mese\n`/boost 123456 3m` = 3 mesi\n`/boost 123456 perm` = permanente\n\nVedi prezzi: /prezzi", parse_mode="Markdown")
+        bot.send_message(message.chat.id, "⚡ *USO*\n\n`/boost <id> <tempo>`\n\n`/boost 123456 24h`\n`/boost 123456 7g`\n`/boost 123456 1m`\n`/boost 123456 perm`", parse_mode="Markdown")
         return
     try:
-        target = int(parts[1])
+        target = parts[1]
         tempo = parts[2].lower()
     except:
-        bot.send_message(message.chat.id, "ID deve essere un numero.")
         return
     now = datetime.now()
-    if tempo == "perm" or tempo == "permanente":
+    if tempo in ["perm", "permanente"]:
         scadenza = now + timedelta(days=365*10)
         label = "PERMANENTE 👑"
     elif tempo.endswith("h"):
-        ore = int(tempo.replace("h", ""))
-        scadenza = now + timedelta(hours=ore)
-        label = f"{ore} ore"
+        scadenza = now + timedelta(hours=int(tempo.replace("h","")))
+        label = f"{tempo} ore"
     elif tempo.endswith("g"):
-        giorni = int(tempo.replace("g", ""))
-        scadenza = now + timedelta(days=giorni)
-        label = f"{giorni} giorni"
+        scadenza = now + timedelta(days=int(tempo.replace("g","")))
+        label = f"{tempo} giorni"
     elif tempo.endswith("m"):
-        mesi = int(tempo.replace("m", ""))
-        scadenza = now + timedelta(days=mesi*30)
-        label = f"{mesi} mesi"
+        scadenza = now + timedelta(days=int(tempo.replace("m",""))*30)
+        label = f"{tempo} mesi"
     else:
-        bot.send_message(message.chat.id, "Formato non valido.\nUsa: 24h / 7g / 1m / perm")
+        bot.send_message(message.chat.id, "Usa: 24h / 7g / 1m / perm")
         return
-    boosts[target] = {"qty": 1, "scadenza": scadenza, "label": label}
-    bot.send_message(message.chat.id, f"✅ *BOOST ATTIVATO!* ⚡\n\n👤 ID: `{target}`\n⏳ Durata: *{label}*\n📅 Scade: *{scadenza.strftime('%d/%m/%Y %H:%M')}*\n👑 Da: {FONDATORE_USERNAME}", parse_mode="Markdown")
+    boosts[target] = {"qty": 1, "scadenza": scadenza.strftime("%d/%m/%Y %H:%M"), "label": label}
+    salva("boosts.json", boosts)
+    bot.send_message(message.chat.id, f"✅ *BOOST ATTIVATO!* ⚡\n\n👤 ID: `{target}`\n⏳ {label}\n📅 Scade: *{scadenza.strftime('%d/%m/%Y %H:%M')}*", parse_mode="Markdown")
     try:
-        bot.send_message(target, f"🎉 *HAI RICEVUTO UN BOOST!* ⚡\n\n⏳ Durata: *{label}*\n📅 Scade: *{scadenza.strftime('%d/%m/%Y %H:%M')}*\n👑 Da: {FONDATORE_USERNAME}\n\nUsa /myboost per controllare.", parse_mode="Markdown")
+        bot.send_message(int(target), f"🎉 *HAI RICEVUTO UN BOOST!* ⚡\n\n⏳ {label}\n📅 Scade: {scadenza.strftime('%d/%m/%Y %H:%M')}\n👑 Da: {FONDATORE_USERNAME}", parse_mode="Markdown")
     except:
         pass
 
-@bot.message_handler(commands=['remboost', 'togliBoost'])
+@bot.message_handler(commands=['remboost'])
 def remboost(message):
     if not is_fondatore(message.from_user.id):
-        bot.send_message(message.chat.id, f"⛔ Solo {FONDATORE_USERNAME}")
         return
     parts = message.text.split()
-    if len(parts) < 2:
-        bot.send_message(message.chat.id, "Uso: /remboost <id>")
-        return
-    target = int(parts[1])
+    target = parts[1]
     if target in boosts:
         del boosts[target]
+        salva("boosts.json", boosts)
         bot.send_message(message.chat.id, f"➖ Boost tolto a `{target}`", parse_mode="Markdown")
-    else:
-        bot.send_message(message.chat.id, "Nessun boost per questo ID.")
 
 @bot.message_handler(commands=['myboost'])
 def myboost(message):
-    uid = message.from_user.id
+    uid = str(message.from_user.id)
     b = boosts.get(uid)
     if not b:
-        bot.send_message(message.chat.id, f"⚡ Hai *0* Boost\n\n💰 Compra con /prezzi\n📩 Contatta {FONDATORE_USERNAME}", parse_mode="Markdown")
+        bot.send_message(message.chat.id, f"⚡ Hai *0* Boost\n\n💰 /prezzi\n📩 {FONDATORE_USERNAME}", parse_mode="Markdown")
         return
-    bot.send_message(message.chat.id, f"⚡ *IL TUO BOOST*\n\n⏳ Durata: *{b['label']}*\n📅 Scade: *{b['scadenza'].strftime('%d/%m/%Y %H:%M')}*\n👑 Da: {FONDATORE_USERNAME}", parse_mode="Markdown")
+    bot.send_message(message.chat.id, f"⚡ *IL TUO BOOST*\n\n⏳ {b['label']}\n📅 Scade: *{b['scadenza']}*", parse_mode="Markdown")
 
-# ============ ANNUNCI ============
 @bot.message_handler(commands=['annuncio'])
 def annuncio(message):
     if not is_fondatore(message.from_user.id):
-        bot.send_message(message.chat.id, f"⛔ Solo {FONDATORE_USERNAME}")
         return
     parts = message.text.split(maxsplit=1)
     if len(parts) < 2:
         bot.send_message(message.chat.id, "Uso: /annuncio <testo>")
         return
-    testo = f"📢 *ANNUNCIO - SHOP CLUB ITA* 📢\n\n{parts[1]}\n\n⚡ Boost: /prezzi\n📩 {FONDATORE_USERNAME}"
-    bot.send_message(message.chat.id, testo, parse_mode="Markdown")
+    bot.send_message(message.chat.id, f"📢 *ANNUNCIO - SHOP CLUB ITA* 📢\n\n{parts[1]}\n\n⚡ /prezzi\n📩 {FONDATORE_USERNAME}", parse_mode="Markdown")
 
 @bot.message_handler(commands=['annunci'])
 def annunci(message):
-    bot.send_message(message.chat.id, f"📢 *ANNUNCI*\n\n1. 🔥 Drop attivo\n2. ⚡ Boost: /prezzi\n3. 🏪 /mioshop per entrare\n\n📩 {FONDATORE_USERNAME}", parse_mode="Markdown")
+    bot.send_message(message.chat.id, f"📢 *ANNUNCI*\n\n1. 🔥 Drop attivo\n2. ⚡ Boost: /prezzi\n3. 🏪 /mioshop\n\n📩 {FONDATORE_USERNAME}", parse_mode="Markdown")
 
 @bot.message_handler(commands=['info'])
 def info(message):
@@ -380,12 +435,27 @@ def info(message):
 def supporto(message):
     m = InlineKeyboardMarkup()
     m.add(InlineKeyboardButton("📩 @RexonResell", url="https://t.me/RexonResell"))
-    bot.send_message(message.chat.id, f"📩 *ASSISTENZA*\n\n👑 Solo {FONDATORE_USERNAME} ti risponde\n🔗 https://t.me/RexonResell", parse_mode="Markdown", reply_markup=m)
+    bot.send_message(message.chat.id, f"📩 *ASSISTENZA*\n\n👑 Solo {FONDATORE_USERNAME} ti risponde", parse_mode="Markdown", reply_markup=m)
 
+# ============ BOTTONI - APPROVAZIONE ORA FUNZIONA ============
 @bot.callback_query_handler(func=lambda call: True)
 def bottoni(call):
     d = call.data
-    if d == "all_shop":
+    if d.startswith("approve_"):
+        uid = d.replace("approve_", "")
+        if not is_fondatore(call.from_user.id):
+            bot.answer_callback_query(call.id, "Solo il Fondatore può approvare!")
+            return
+        do_approva(uid, call.message.chat.id)
+        bot.answer_callback_query(call.id, "✅ Approvato!")
+    elif d.startswith("reject_"):
+        uid = d.replace("reject_", "")
+        if not is_fondatore(call.from_user.id):
+            bot.answer_callback_query(call.id, "Solo il Fondatore!")
+            return
+        do_rifiuta(uid, call.message.chat.id)
+        bot.answer_callback_query(call.id, "❌ Rifiutato!")
+    elif d == "all_shop":
         shops(call.message)
     elif d == "vetrina_vinted":
         vetrina_vinted(call.message)
@@ -399,9 +469,10 @@ def bottoni(call):
         prezzi(call.message)
     elif d == "annunci":
         annunci(call.message)
-    bot.answer_callback_query(call.id)
+    else:
+        bot.answer_callback_query(call.id)
 
 if __name__ == "__main__":
     keep_alive()
-    print("Bot Shop Club Ita avviato - @RexonResell - Boost con prezzi")
+    print("Bot Shop Club Ita avviato - @RexonResell - Approvazione FIX")
     bot.infinity_polling()
