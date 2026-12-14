@@ -1,6 +1,6 @@
 import os
 import telebot
-from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeyboardMarkup, KeyboardButton
+from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
 from flask import Flask
 from threading import Thread
 
@@ -10,12 +10,10 @@ FONDATORE_ID = 8555295746
 FONDATORE_USERNAME = "@RexonResell"
 
 bot = telebot.TeleBot(TOKEN)
-
-# Database
 boosts = {}
-pending_shops = {}  # id -> {nome, foto, prodotti, username}
-approved_shops = {} # id -> {nome, foto, prodotti, username}
-prodotti_vinted = [] # lista {nome, taglia, prezzo, link, foto, user}
+pending_shops = {}
+approved_shops = {}
+prodotti_vinted = []
 
 # ============ SERVER UPTIMEROBOT ============
 app_web = Flask(__name__)
@@ -35,17 +33,11 @@ def is_fondatore(uid):
 # ============ MENU ESTETICO ============
 def menu_principale():
     m = InlineKeyboardMarkup()
-    m.row(InlineKeyboardButton("🏪 IL MIO SHOP", callback_data="mioshop"), InlineKeyboardButton("🛍️ VETRINA", callback_data="vetrina"))
-    m.row(InlineKeyboardButton("👕 + PRODOTTO VINTED", callback_data="addprodotto"), InlineKeyboardButton("🔍 CERCA PRODOTTO", callback_data="cerca"))
+    m.row(InlineKeyboardButton("🏪 TUTTI GLI SHOP", callback_data="all_shop"), InlineKeyboardButton("👕 VETRINA VINTED", callback_data="vetrina_vinted"))
+    m.row(InlineKeyboardButton("✨ VETRINA COMPLETA", callback_data="vetrina_completa"))
+    m.row(InlineKeyboardButton("🏪 CREA IL MIO SHOP", callback_data="crea_shop"), InlineKeyboardButton("👕 + PRODOTTO", callback_data="addprodotto"))
     m.row(InlineKeyboardButton("⚡ BOOST", callback_data="boost"), InlineKeyboardButton("📢 ANNUNCI", callback_data="annunci"))
     m.row(InlineKeyboardButton("👑 @RexonResell", url="https://t.me/RexonResell"))
-    return m
-
-def menu_shop():
-    m = InlineKeyboardMarkup()
-    m.row(InlineKeyboardButton("✨ CREA IL MIO SHOP", callback_data="crea_shop"))
-    m.row(InlineKeyboardButton("📋 IL MIO STATO", callback_data="stato_shop"))
-    m.row(InlineKeyboardButton("🏠 MENU", callback_data="menu"))
     return m
 
 # ============ START ============
@@ -57,9 +49,9 @@ def start(message):
         f"━━━━━━━━━━━━━━━━━━\n\n"
         f"👋 Ciao *{u.first_name}*!\n"
         f"Benvenuto nel Club più esclusivo d'Italia.\n\n"
-        f"🏪 *Crea il tuo Shop*\n"
-        f"👕 *Vendi su Vinted*\n"
-        f"⚡ *Boost esclusivi*\n\n"
+        f"🏪 *Tutti gli Shop* -> /shops\n"
+        f"👕 *Vetrina Vinted* -> /vetrina\n"
+        f"✨ *Vetrina Completa* -> /vetrinacompleta\n\n"
         f"🆔 ID: `{u.id}`\n"
         f"⚡ Boost: *{boosts.get(u.id, 0)}*\n"
         f"👑 Fondatore: {FONDATORE_USERNAME}\n\n"
@@ -73,57 +65,51 @@ def help_cmd(message):
     testo = (
         "✨ *SHOP CLUB ITA - GUIDA* ✨\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
-        "🏪 *IL TUO SHOP*\n"
+        "🏪 *SHOP*\n"
         "/mioshop - Crea il tuo shop\n"
-        "/stato - Vedi se sei approvato\n"
-        "/vetrina - Vedi tutti gli shop approvati\n\n"
-        "👕 *PRODOTTI VINTED*\n"
+        "/shops - Vedi TUTTI gli shop approvati\n"
+        "/stato - Vedi se sei approvato\n\n"
+        "👕 *VETRINA VINTED*\n"
         "/aggiungiprodotto - Aggiungi prodotto Vinted\n"
-        "/prodotti - Vedi tutti i prodotti\n"
+        "/vetrina - Vetrina prodotti Vinted\n"
+        "/vetrinacompleta - Shop + Prodotti insieme\n"
+        "/prodotti - Lista prodotti\n"
         "/cerca <nome> - Cerca prodotto\n\n"
         "⚡ *BOOST SOLO @RexonResell*\n"
-        "/addboost <id> <qta>\n"
-        "/remboost <id> <qta>\n"
-        "/myboost\n\n"
-        "📢 *ANNUNCI SOLO @RexonResell*\n"
-        "/annuncio <testo>\n"
-        "/annunci\n\n"
-        "👑 *APPROVAZIONI SOLO FONDATORE*\n"
-        "/approva <id> - Approva shop\n"
-        "/rifiuta <id> - Rifiuta shop\n"
-        "/pending - Vedi shop in attesa\n\n"
+        "/addboost <id> <qta> - /remboost <id> <qta> - /myboost\n\n"
+        "📢 /annuncio - Solo @RexonResell\n"
+        "👑 /approva <id> - /rifiuta <id> - /pending\n\n"
         "📩 /supporto - Solo @RexonResell"
     )
     bot.send_message(message.chat.id, testo, parse_mode="Markdown")
 
-# ============ CREA SHOP - STEP BY STEP ============
+# ============ CREA SHOP ============
 @bot.message_handler(commands=['mioshop'])
 def mioshop(message):
     uid = message.from_user.id
     if uid in approved_shops:
         s = approved_shops[uid]
-        bot.send_message(message.chat.id, f"✅ *IL TUO SHOP È APPROVATO!* 🎉\n\n🏪 *{s['nome']}*\n📦 Prodotti: {s['prodotti']}\n👤 @{s['username']}\n\nÈ già in vetrina! Usa /vetrina", parse_mode="Markdown")
+        bot.send_message(message.chat.id, f"✅ *IL TUO SHOP È APPROVATO!* 🎉\n\n🏪 *{s['nome']}*\n📦 {s['prodotti']}\n\nÈ già in vetrina! Usa /shops", parse_mode="Markdown")
         return
     if uid in pending_shops:
-        bot.send_message(message.chat.id, f"⏳ *Il tuo shop è in attesa di approvazione*\n\n🏪 {pending_shops[uid]['nome']}\n\nIl Fondatore {FONDATORE_USERNAME} lo sta controllando. Ti arriva un messaggio quando ti approva.", parse_mode="Markdown")
+        bot.send_message(message.chat.id, f"⏳ *In attesa di approvazione*\n\n🏪 {pending_shops[uid]['nome']}\n\nIl Fondatore {FONDATORE_USERNAME} lo sta controllando.", parse_mode="Markdown")
         return
-    bot.send_message(message.chat.id, "🏪 *CREA IL TUO SHOP* ✨\n\nCome si chiama il tuo shop?\n\n*Esempio:* Rexon Vintage Store\n\nScrivi il nome qui sotto 👇", parse_mode="Markdown")
+    bot.send_message(message.chat.id, "🏪 *CREA IL TUO SHOP* ✨\n\nCome si chiama il tuo shop?\n\n*Esempio:* Rexon Vintage Store", parse_mode="Markdown")
     bot.register_next_step_handler(message, step_nome_shop)
 
 def step_nome_shop(message):
     uid = message.from_user.id
-    nome = message.text
-    pending_shops[uid] = {"nome": nome, "username": message.from_user.username or "no-username", "foto": None, "prodotti": ""}
-    bot.send_message(message.chat.id, f"Bello! 🏪 *{nome}*\n\nOra manda una *FOTO* del tuo shop / logo.\n\nSe non hai foto scrivi *salta*", parse_mode="Markdown")
+    pending_shops[uid] = {"nome": message.text, "username": message.from_user.username or "no-username", "foto": None, "prodotti": ""}
+    bot.send_message(message.chat.id, f"Bello! 🏪 *{message.text}*\n\nOra manda una *FOTO* del tuo shop / logo.\n\nSe non hai foto scrivi *salta*", parse_mode="Markdown")
     bot.register_next_step_handler(message, step_foto_shop)
 
 def step_foto_shop(message):
     uid = message.from_user.id
     if message.photo:
         pending_shops[uid]["foto"] = message.photo[-1].file_id
-        bot.send_message(message.chat.id, "📸 Foto salvata! Perfetto.\n\nOra scrivi cosa vendi, elencali così:\n\n*Esempio:*\nNike Dunk, Stussy Hoodie, Carhartt Jacket, Levi's 501", parse_mode="Markdown")
+        bot.send_message(message.chat.id, "📸 Foto salvata! Perfetto.\n\nOra scrivi cosa vendi:\n\n*Esempio:*\nNike Dunk, Stussy Hoodie, Carhartt Jacket", parse_mode="Markdown")
     elif message.text and message.text.lower() == "salta":
-        bot.send_message(message.chat.id, "Ok, senza foto.\n\nOra scrivi cosa vendi, elencali così:\n\n*Esempio:*\nNike Dunk, Stussy Hoodie, Carhartt Jacket", parse_mode="Markdown")
+        bot.send_message(message.chat.id, "Ok, senza foto.\n\nOra scrivi cosa vendi:\n\n*Esempio:*\nNike Dunk, Stussy Hoodie", parse_mode="Markdown")
     else:
         bot.send_message(message.chat.id, "Manda una foto oppure scrivi *salta*")
         bot.register_next_step_handler(message, step_foto_shop)
@@ -134,17 +120,8 @@ def step_prodotti_shop(message):
     uid = message.from_user.id
     pending_shops[uid]["prodotti"] = message.text
     s = pending_shops[uid]
-    # Messaggio a utente
-    bot.send_message(message.chat.id, f"✅ *RICHIESTA INVIATA!* 🎉\n\n🏪 *{s['nome']}*\n📦 {s['prodotti']}\n\n⏳ Ora deve essere approvata da {FONDATORE_USERNAME}.\nTi avviso io appena ti approva!", parse_mode="Markdown")
-    # Messaggio al fondatore
-    testo_fond = (
-        f"🔔 *NUOVO SHOP DA APPROVARE!* 🔔\n\n"
-        f"🏪 Nome: *{s['nome']}*\n"
-        f"👤 Utente: @{s['username']} (ID: `{uid}`)\n"
-        f"📦 Prodotti: {s['prodotti']}\n\n"
-        f"Per approvare: `/approva {uid}`\n"
-        f"Per rifiutare: `/rifiuta {uid}`"
-    )
+    bot.send_message(message.chat.id, f"✅ *RICHIESTA INVIATA!* 🎉\n\n🏪 *{s['nome']}*\n📦 {s['prodotti']}\n\n⏳ Ora deve essere approvata da {FONDATORE_USERNAME}.", parse_mode="Markdown")
+    testo_fond = f"🔔 *NUOVO SHOP DA APPROVARE!* 🔔\n\n🏪 Nome: *{s['nome']}*\n👤 @{s['username']} (ID: `{uid}`)\n📦 Prodotti: {s['prodotti']}\n\nPer approvare: `/approva {uid}`\nPer rifiutare: `/rifiuta {uid}`"
     bot.send_message(FONDATORE_ID, testo_fond, parse_mode="Markdown")
     if s["foto"]:
         bot.send_photo(FONDATORE_ID, s["foto"], caption=f"Foto shop {s['nome']}")
@@ -157,9 +134,8 @@ def stato(message):
     elif uid in pending_shops:
         bot.send_message(message.chat.id, "⏳ In attesa di approvazione da @RexonResell")
     else:
-        bot.send_message(message.chat.id, "Non hai ancora uno shop. Fai /mioshop per crearne uno!")
+        bot.send_message(message.chat.id, "Non hai ancora uno shop. Fai /mioshop")
 
-# ============ APPROVAZIONE FONDATORE ============
 @bot.message_handler(commands=['approva'])
 def approva(message):
     if not is_fondatore(message.from_user.id):
@@ -176,7 +152,7 @@ def approva(message):
     s = pending_shops.pop(target)
     approved_shops[target] = s
     bot.send_message(message.chat.id, f"✅ Shop *{s['nome']}* approvato!", parse_mode="Markdown")
-    bot.send_message(target, f"🎉 *CONGRATULAZIONI!* 🎉\n\nIl tuo shop *{s['nome']}* è stato APPROVATO da {FONDATORE_USERNAME} ✅\n\nOra sei in vetrina! Usa /vetrina per vederti!", parse_mode="Markdown")
+    bot.send_message(target, f"🎉 *CONGRATULAZIONI!* 🎉\n\nIl tuo shop *{s['nome']}* è stato APPROVATO da {FONDATORE_USERNAME} ✅\n\nOra sei in vetrina! Usa /shops", parse_mode="Markdown")
 
 @bot.message_handler(commands=['rifiuta'])
 def rifiuta(message):
@@ -188,9 +164,7 @@ def rifiuta(message):
     if target in pending_shops:
         s = pending_shops.pop(target)
         bot.send_message(message.chat.id, f"❌ Shop {s['nome']} rifiutato.")
-        bot.send_message(target, f"❌ Il tuo shop *{s['nome']}* non è stato approvato.\n\nContatta {FONDATORE_USERNAME} per sapere perché e riprova con /mioshop", parse_mode="Markdown")
-    else:
-        bot.send_message(message.chat.id, "Nessuno shop con questo ID.")
+        bot.send_message(target, f"❌ Il tuo shop *{s['nome']}* non è stato approvato.\nContatta {FONDATORE_USERNAME} e riprova con /mioshop", parse_mode="Markdown")
 
 @bot.message_handler(commands=['pending'])
 def pending(message):
@@ -202,18 +176,28 @@ def pending(message):
         return
     testo = "⏳ *SHOP IN ATTESA*\n\n"
     for uid, s in pending_shops.items():
-        testo += f"🏪 {s['nome']} - @{s['username']} - ID `{uid}`\nProdotti: {s['prodotti']}\n\n"
+        testo += f"🏪 {s['nome']} - @{s['username']} - ID `{uid}`\n📦 {s['prodotti']}\n\n"
     bot.send_message(message.chat.id, testo, parse_mode="Markdown")
 
-@bot.message_handler(commands=['vetrina'])
-def vetrina(message):
+# ============ VEDI TUTTI GLI SHOP ============
+@bot.message_handler(commands=['shops'])
+def shops(message):
     if not approved_shops:
-        bot.send_message(message.chat.id, "🛍️ *VETRINA VUOTA*\n\nNessuno shop approvato ancora.\n\nSii il primo! Fai /mioshop", parse_mode="Markdown")
+        bot.send_message(message.chat.id, "🏪 *NESSUNO SHOP ANCORA*\n\nNessuno shop approvato.\n\nSii il primo! Fai /mioshop", parse_mode="Markdown")
         return
-    testo = "🛍️ *VETRINA SHOP CLUB ITA* ✨\n━━━━━━━━━━━━━━━━━━\n\n"
+    bot.send_message(message.chat.id, f"🏪 *TUTTI GLI SHOP - SHOP CLUB ITA* ✨\n━━━━━━━━━━━━━━━━━━\n\nCi sono *{len(approved_shops)}* shop approvati 👇", parse_mode="Markdown")
     for uid, s in approved_shops.items():
-        testo += f"🏪 *{s['nome']}*\n👤 @{s['username']}\n📦 {s['prodotti']}\n━━━━━━━━━━━━━━━━━━\n\n"
-    bot.send_message(message.chat.id, testo, parse_mode="Markdown")
+        testo = (
+            f"🏪 *{s['nome']}*\n"
+            f"👤 @{s['username']}\n"
+            f"📦 {s['prodotti']}\n"
+            f"🆔 ID Shop: `{uid}`\n"
+            f"━━━━━━━━━━━━━━━━━━"
+        )
+        if s.get("foto"):
+            bot.send_photo(message.chat.id, s["foto"], caption=testo, parse_mode="Markdown")
+        else:
+            bot.send_message(message.chat.id, testo, parse_mode="Markdown")
 
 # ============ PRODOTTO VINTED ============
 @bot.message_handler(commands=['aggiungiprodotto'])
@@ -230,7 +214,7 @@ def step_prod_taglia(message, nome):
     bot.register_next_step_handler(message, step_prod_prezzo, nome, message.text)
 
 def step_prod_prezzo(message, nome, taglia):
-    bot.send_message(message.chat.id, "Quasi fatto! 🔥\n\nIncolla il *link Vinted* del prodotto:\n\n*Esempio:* https://www.vinted.it/items/...", parse_mode="Markdown")
+    bot.send_message(message.chat.id, "Quasi fatto! 🔥\n\nIncolla il *link Vinted* del prodotto:", parse_mode="Markdown")
     bot.register_next_step_handler(message, step_prod_link, nome, taglia, message.text)
 
 def step_prod_link(message, nome, taglia, prezzo):
@@ -243,28 +227,58 @@ def step_prod_foto(message, nome, taglia, prezzo, link):
         foto = message.photo[-1].file_id
     prod = {"nome": nome, "taglia": taglia, "prezzo": prezzo, "link": link, "foto": foto, "user": f"@{message.from_user.username or message.from_user.first_name}"}
     prodotti_vinted.append(prod)
-    testo = (
-        f"✅ *PRODOTTO AGGIUNTO!* 🎉\n\n"
-        f"👕 *{nome}*\n"
-        f"📏 Taglia: *{taglia}*\n"
-        f"💰 Prezzo: *{prezzo}*\n"
-        f"🔗 Link: {link}\n"
-        f"👤 Venditore: {prod['user']}\n\n"
-        f"È ora in vetrina! Usa /prodotti"
-    )
+    testo = f"✅ *PRODOTTO AGGIUNTO!* 🎉\n\n👕 *{nome}*\n📏 Taglia: *{taglia}*\n💰 Prezzo: *{prezzo}*\n🔗 Link: {link}\n👤 Venditore: {prod['user']}\n\nÈ ora in vetrina! Usa /vetrina"
     bot.send_message(message.chat.id, testo, parse_mode="Markdown")
     if foto:
         bot.send_photo(message.chat.id, foto, caption=f"👕 {nome} - {taglia} - {prezzo}")
 
-@bot.message_handler(commands=['prodotti'])
-def lista_prodotti(message):
+# ============ VETRINA PRODOTTI VINTED ============
+@bot.message_handler(commands=['vetrina', 'prodotti'])
+def vetrina_vinted(message):
     if not prodotti_vinted:
-        bot.send_message(message.chat.id, "👕 Nessun prodotto ancora.\n\nAggiungine uno con /aggiungiprodotto", parse_mode="Markdown")
+        bot.send_message(message.chat.id, "👕 *VETRINA VUOTA*\n\nNessun prodotto ancora.\n\nAggiungine uno con /aggiungiprodotto", parse_mode="Markdown")
         return
-    testo = "👕 *PRODOTTI VINTED - SHOP CLUB ITA* ✨\n━━━━━━━━━━━━━━━━━━\n\n"
-    for p in prodotti_vinted[-10:]:
-        testo += f"👕 *{p['nome']}*\n📏 Taglia: {p['taglia']} | 💰 {p['prezzo']}\n👤 {p['user']}\n🔗 {p['link']}\n━━━━━━━━━━━━━━━━━━\n\n"
-    bot.send_message(message.chat.id, testo, parse_mode="Markdown")
+    bot.send_message(message.chat.id, f"👕 *VETRINA VINTED - SHOP CLUB ITA* ✨\n━━━━━━━━━━━━━━━━━━\n\nCi sono *{len(prodotti_vinted)}* prodotti 👇", parse_mode="Markdown")
+    for p in prodotti_vinted[-20:]:
+        testo = (
+            f"👕 *{p['nome']}*\n"
+            f"📏 Taglia: *{p['taglia']}* | 💰 *{p['prezzo']}*\n"
+            f"👤 Venditore: {p['user']}\n"
+            f"🔗 {p['link']}\n"
+            f"━━━━━━━━━━━━━━━━━━"
+        )
+        if p.get("foto"):
+            bot.send_photo(message.chat.id, p["foto"], caption=testo, parse_mode="Markdown")
+        else:
+            bot.send_message(message.chat.id, testo, parse_mode="Markdown")
+
+# ============ VETRINA COMPLETA - SHOP + PRODOTTI ============
+@bot.message_handler(commands=['vetrinacompleta'])
+def vetrina_completa(message):
+    bot.send_message(message.chat.id, "✨ *VETRINA COMPLETA - SHOP CLUB ITA* ✨\n━━━━━━━━━━━━━━━━━━", parse_mode="Markdown")
+    # 1. SHOP
+    if approved_shops:
+        bot.send_message(message.chat.id, f"🏪 *TUTTI GLI SHOP ({len(approved_shops)})* 👇", parse_mode="Markdown")
+        for uid, s in approved_shops.items():
+            testo = f"🏪 *{s['nome']}*\n👤 @{s['username']}\n📦 {s['prodotti']}\n━━━━━━━━━━━━━━━━━━"
+            if s.get("foto"):
+                bot.send_photo(message.chat.id, s["foto"], caption=testo, parse_mode="Markdown")
+            else:
+                bot.send_message(message.chat.id, testo, parse_mode="Markdown")
+    else:
+        bot.send_message(message.chat.id, "🏪 Nessuno shop approvato ancora. Fai /mioshop", parse_mode="Markdown")
+    # 2. PRODOTTI
+    if prodotti_vinted:
+        bot.send_message(message.chat.id, f"👕 *TUTTI I PRODOTTI VINTED ({len(prodotti_vinted)})* 👇", parse_mode="Markdown")
+        for p in prodotti_vinted[-20:]:
+            testo = f"👕 *{p['nome']}*\n📏 {p['taglia']} | 💰 {p['prezzo']}\n👤 {p['user']}\n🔗 {p['link']}\n━━━━━━━━━━━━━━━━━━"
+            if p.get("foto"):
+                bot.send_photo(message.chat.id, p["foto"], caption=testo, parse_mode="Markdown")
+            else:
+                bot.send_message(message.chat.id, testo, parse_mode="Markdown")
+    else:
+        bot.send_message(message.chat.id, "👕 Nessun prodotto Vinted ancora. Fai /aggiungiprodotto", parse_mode="Markdown")
+    bot.send_message(message.chat.id, f"✨ Fine vetrina!\n\n🏪 Crea shop: /mioshop\n👕 Aggiungi prodotto: /aggiungiprodotto\n👑 Fondatore: {FONDATORE_USERNAME}", parse_mode="Markdown")
 
 @bot.message_handler(commands=['cerca'])
 def cerca(message):
@@ -275,7 +289,7 @@ def cerca(message):
     q = parts[1].lower()
     trovati = [p for p in prodotti_vinted if q in p['nome'].lower()]
     if not trovati:
-        bot.send_message(message.chat.id, f"🔎 Nessun prodotto trovato per *{q}*.\n\nProva /prodotti per vedere tutto.", parse_mode="Markdown")
+        bot.send_message(message.chat.id, f"🔎 Nessun prodotto trovato per *{q}*.\n\nProva /vetrina", parse_mode="Markdown")
         return
     testo = f"🔎 *TROVATI {len(trovati)} PRODOTTI*\n\n"
     for p in trovati:
@@ -285,7 +299,7 @@ def cerca(message):
 # ============ SHOP / DROP ============
 @bot.message_handler(commands=['shop'])
 def shop(message):
-    bot.send_message(message.chat.id, f"🛍️ *SHOP CLUB ITA*\n\nUsa /vetrina per vedere gli shop approvati\nUsa /prodotti per vedere i prodotti Vinted\n\nPer creare il tuo shop: /mioshop\n\n👑 {FONDATORE_USERNAME}", parse_mode="Markdown")
+    bot.send_message(message.chat.id, f"🛍️ *SHOP CLUB ITA*\n\n🏪 Tutti gli shop: /shops\n👕 Vetrina Vinted: /vetrina\n✨ Tutto insieme: /vetrinacompleta\n\nPer creare il tuo shop: /mioshop\n\n👑 {FONDATORE_USERNAME}", parse_mode="Markdown")
 
 @bot.message_handler(commands=['drop'])
 def drop(message):
@@ -351,27 +365,23 @@ def supporto(message):
 @bot.callback_query_handler(func=lambda call: True)
 def bottoni(call):
     d = call.data
-    if d == "mioshop":
-        bot.send_message(call.message.chat.id, "🏪 Per creare il tuo shop scrivi /mioshop")
+    if d == "all_shop":
+        shops(call.message)
+    elif d == "vetrina_vinted":
+        vetrina_vinted(call.message)
+    elif d == "vetrina_completa":
+        vetrina_completa(call.message)
     elif d == "crea_shop":
-        bot.send_message(call.message.chat.id, "🏪 Scrivi /mioshop per iniziare")
-    elif d == "vetrina":
-        vetrina(call.message)
+        bot.send_message(call.message.chat.id, "🏪 Scrivi /mioshop per creare il tuo shop")
     elif d == "addprodotto":
         bot.send_message(call.message.chat.id, "👕 Scrivi /aggiungiprodotto per aggiungere un prodotto Vinted")
-    elif d == "cerca":
-        bot.send_message(call.message.chat.id, "🔍 Scrivi /cerca <nome> - Esempio: /cerca nike")
     elif d == "boost":
         bot.send_message(call.message.chat.id, f"⚡ I Boost li dà SOLO {FONDATORE_USERNAME}.\nScrivi /myboost")
     elif d == "annunci":
         annunci(call.message)
-    elif d == "stato_shop":
-        stato(call.message)
-    elif d == "menu":
-        bot.send_message(call.message.chat.id, "🏠 Menu:", reply_markup=menu_principale())
     bot.answer_callback_query(call.id)
 
 if __name__ == "__main__":
     keep_alive()
-    print("Bot Shop Club Ita avviato - @RexonResell - Shop + Vinted")
+    print("Bot Shop Club Ita avviato - @RexonResell - Shop + Vetrina Vinted")
     bot.infinity_polling()
